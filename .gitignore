@@ -1,0 +1,19 @@
+# 의존성 / 빌드 산출물
+node_modules/
+dist/
+.vercel/
+
+# 비밀 키 — 절대 올리지 마세요
+.env
+.env.local
+.env.*.local
+
+# 운영체제 / 편집기
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 로그
+*.log
+npm-debug.log*

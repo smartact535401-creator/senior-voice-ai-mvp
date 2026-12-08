@@ -1,0 +1,22 @@
+{
+  "name": "senior-voice-ai-mvp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "말벗 배움터 — 말로 배우는 시니어 AI·디지털 교실 (Vercel 서버리스 + Gemini)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vercel dev",
+    "test": "node test/chat.test.mjs"
+  },
+  "keywords": [
+    "senior",
+    "digital-literacy",
+    "voice",
+    "gemini",
+    "vercel"
+  ],
+  "license": "UNLICENSED"
+}
