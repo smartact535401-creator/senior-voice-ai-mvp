@@ -69,7 +69,7 @@ senior-voice-ai-mvp/
   마이크(SpeechRecognition, ko-KR) 또는 글자 입력
         ↓ POST /api/chat { message, history }
 [Vercel Serverless: api/chat.js]
-  GEMINI_API_KEY 있음 → Gemini 2.5 Flash 호출 → { mode:"live", reply }
+  GEMINI_API_KEY 있음 → Gemini 3.5 Flash-Lite 호출 → { mode:"live", reply }
   키 없음 / 호출 실패 → { mode:"demo", reason }  (200으로 우아하게 응답)
         ↓
 [브라우저]
@@ -159,6 +159,7 @@ git push -u origin main
 
 ## 9. 참고
 
-- 모델: `gemini-2.5-flash` (`GEMINI_MODEL` 환경변수로 변경 가능)
+- 모델: `gemini-3.5-flash-lite` (`GEMINI_MODEL` 환경변수로 변경 가능 — 예: `gemini-3.5-flash`)
+  - 2026-12-09 확인: `gemini-2.5-flash` 는 신규 사용자에게 더 이상 제공되지 않아(`404 model_not_found`) 기본 모델을 `gemini-3.5-flash-lite` 로 바꿨습니다.
 - 로고: `광명디지털 평생교육원` 로고(사용자 제작본)를 320px로 최적화해 사용
 - 라이선스: 비공개(창업수업 시연용) — `UNLICENSED`

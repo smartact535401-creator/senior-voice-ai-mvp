@@ -2,7 +2,7 @@
  * /api/chat — Vercel Serverless Function (Node.js 런타임, ESM)
  *
  * POST { message: string, history?: [{role:'user'|'model', content:string}] }
- *  → GEMINI_API_KEY 가 있으면 Google Gemini(gemini-2.5-flash)에게 물어보고
+ *  → GEMINI_API_KEY 가 있으면 Google Gemini(gemini-3.5-flash-lite)에게 물어보고
  *    { mode: "live", reply: "...", model } 을 돌려준다.
  *  → 키가 없거나 호출이 실패하면 { mode: "demo", reply: "...", reason } 을 돌려주고,
  *    화면(app.js)은 내장된 시니어 맞춤 데모 답변으로 자동 전환한다.
@@ -10,7 +10,7 @@
  * GET  → { ok: true, mode: "live" | "demo", model }  (화면의 연결 상태 배지용)
  */
 
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export const SYSTEM_PROMPT = [
