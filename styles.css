@@ -312,6 +312,40 @@ mark {
 }
 .bubble .speak-btn:hover { background: var(--emerald-soft); }
 
+/* ---------- 파란색 바로가기 버튼 ---------- */
+.action-links {
+  margin-top: 0.85rem;
+  padding-top: 0.8rem;
+  border-top: 1px dashed #d9cfbd;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.action-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.6rem 1.2rem;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #ffffff;                 /* 흰 글자 */
+  background: #1D4ED8;           /* 선명한 파란색 */
+  border: 2px solid #1D4ED8;
+  border-radius: 12px;
+  text-align: center;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
+  transition: background 0.15s, border-color 0.15s, transform 0.12s, box-shadow 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.action-link-btn::after { content: "↗"; margin-left: 0.45rem; font-size: 0.85em; }
+.action-link-btn:hover { background: #1a45c0; border-color: #1a45c0; box-shadow: 0 6px 16px rgba(29, 78, 216, 0.34); }
+.action-link-btn:active { transform: translateY(1px); }
+.action-link-btn:focus-visible { outline: 3px solid #ffd27a; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255, 210, 122, 0.35); }
+
 .typing {
   display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted-text); font-size: 0.98rem;
 }
@@ -374,6 +408,8 @@ mark {
   .course-grid { grid-template-columns: 1fr; }
   .course-btn { min-height: 88px; }
   .chat-log { max-height: none; padding: 0.8rem; }  /* 시니어: 안쪽 스크롤 대신 페이지 스크롤 */  .bubble { padding: 0.85rem 0.95rem; }
+  .action-links { flex-direction: column; }
+  .action-link-btn { width: 100%; }
   .msg-avatar { width: 2.2rem; height: 2.2rem; font-size: 1.05rem; }
   .ask-form input { flex: 1 1 100%; }
   .send-btn { width: 100%; }

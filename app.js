@@ -178,6 +178,9 @@
     bubble.className = "bubble";
     bubble.innerHTML = formatAnswer(text);
 
+    // 대답에 따라 누를 수 있는 파란색 바로가기 버튼
+    renderActions(bubble, opts.actions);
+
     const speakBtn = document.createElement("button");
     speakBtn.type = "button";
     speakBtn.className = "speak-btn";
@@ -196,10 +199,67 @@
     if (state.autoRead && opts.autoRead !== false) speak(bubbleText(bubble), speakBtn);
   }
 
+  /** 주소는 https·http만 허용 (이상한 주소는 버튼을 만들지 않음) */
+  function safeUrl(url) {
+    try {
+      const parsed = new URL(String(url || ""));
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
+    } catch (e) { /* 잘못된 주소 */ }
+    return null;
+  }
+
+  /** AI 말풍선 안에 파란색 바로가기 버튼을 붙인다 */
+  function renderActions(bubble, actions) {
+    if (!Array.isArray(actions) || !actions.length) return;
+    const usable = actions
+      .filter(function (a) { return a && a.label && safeUrl(a.url); })
+      .slice(0, 3);
+    if (!usable.length) return;
+
+    const box = document.createElement("div");
+    box.className = "action-links";
+    usable.forEach(function (a) {
+      const link = document.createElement("a");
+      link.className = "action-link-btn";
+      link.href = safeUrl(a.url);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = a.label;
+      link.setAttribute("aria-label", a.label + " (새 창에서 열립니다)");
+      box.appendChild(link);
+    });
+    bubble.appendChild(box);
+  }
+
+  /** 서버가 버튼을 주지 않았을 때(시연 모드 등) 화면에서 직접 고르는 바로가기 */
+  const LOCAL_ACTION_RULES = [
+    { test: /날씨|기온|우산|비가|비는|비를|비\s*소식|비\s*오|비\s*와|눈이|눈\s*오|눈\s*와|추워|추운|춥|더워|더운|덥|한파|폭염|미세먼지|강수|예보/, label: "🌤️ 네이버 날씨 바로 보기", url: "https://weather.naver.com/" },
+    { test: /기차|ktx|itx|코레일|열차|승차권|예매/i, label: "🚆 레츠코레일 바로가기", url: "https://www.letskorail.com/" },
+    { test: /병원|약국|의원|보건소|지도|길\s*찾|길찾기|버스|지하철|정류장|주소|위치|찾아가|가는\s*길|택시/, label: "🗺️ 네이버 지도 열기", url: "https://map.naver.com/" },
+    { test: /카카오톡|카톡|사진|보내기|전송|단톡|이모티콘|영상통화|답장/, label: "💬 카카오톡 도움말", url: "https://cs.kakao.com/helps?service=8" },
+    { test: /정부|민원|복지|수당|기초연금|주민센터|신청|서류|보조금|지원금|연금/, label: "🏛️ 정부24 바로가기", url: "https://www.gov.kr/" },
+    { test: /보이스피싱|스미싱|피싱|사기|수상한|모르는\s*번호|출처\s*모를|링크/, label: "🛡️ 경찰청 사이버수사국 안내", url: "https://ecrm.police.go.kr/" }
+  ];
+
+  function localActions(message) {
+    const q = String(message || "");
+    const picked = LOCAL_ACTION_RULES.filter(function (r) { return r.test.test(q); });
+    if (!picked.length) return [];
+    const phishing = picked.filter(function (r) { return r.label.indexOf("경찰청") !== -1; });
+    const rest = picked.filter(function (r) { return r.label.indexOf("경찰청") === -1; });
+    return phishing.concat(rest).slice(0, 3).map(function (r) {
+      return { label: r.label, url: r.url };
+    });
+  }
+
   function bubbleText(bubble) {
-    // 화면에 보이는 문장을 읽기 좋게 이어 붙임
+    // 화면에 보이는 문장을 읽기 좋게 이어 붙임 (바로가기 버튼·다시 듣기 단추는 빼고 읽는다)
     return Array.from(bubble.children)
-      .filter(function (el) { return !el.classList.contains("speak-btn"); })
+      .filter(function (el) {
+        return !el.classList.contains("speak-btn") &&
+          !el.classList.contains("action-links") &&
+          !el.classList.contains("action-link-btn");
+      })
       .map(function (el) {
         if (el.tagName === "OL") {
           return Array.from(el.children)
@@ -657,15 +717,18 @@
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
+      const actions = Array.isArray(data && data.actions) && data.actions.length
+        ? data.actions
+        : localActions(message);
       if (data && data.mode === "live" && typeof data.reply === "string" && data.reply.trim()) {
         setBadge("live");
-        return { text: data.reply.trim(), source: "live" };
+        return { text: data.reply.trim(), source: "live", actions: actions };
       }
       setBadge("demo");
-      return { text: demoText(message), source: "demo" };
+      return { text: demoText(message), source: "demo", actions: actions };
     } catch (err) {
       setBadge("demo");
-      return { text: demoText(message), source: "demo" };
+      return { text: demoText(message), source: "demo", actions: localActions(message) };
     } finally {
       clearTimeout(timer);
     }
@@ -695,7 +758,7 @@
     const answer = await callAI(message);
 
     removeTyping();
-    addAIMessage(answer.text, { autoRead: state.autoRead });
+    addAIMessage(answer.text, { autoRead: state.autoRead, actions: answer.actions });
 
     if (answer.source === "live") {
       state.history.push({ role: "model", content: answer.text });
@@ -747,5 +810,5 @@
   });
 
   // 디버그용(개발자 도구에서 확인)
-  window.__malbut = { state: state, demo: DEMO, demoText: demoText };
+  window.__malbut = { state: state, demo: DEMO, demoText: demoText, localActions: localActions };
 })();
