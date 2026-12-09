@@ -4,8 +4,9 @@
  * POST { message: string, history?: [{role:'user'|'model', content:string}] }
  *  → GEMINI_API_KEY 가 있으면 Google Gemini(gemini-3.5-flash-lite)에게 물어보고
  *    { mode: "live", reply: "...", model, actions: [{label, url}] } 을 돌려준다.
- *  → 날씨를 묻는 말이면 Open-Meteo(무료, API 키 불필요)에서 오늘 실제 날씨를 받아
- *    Gemini 의 참고 자료로 함께 넘긴다.
+ *  → 날씨를 묻는 말이면 Open-Meteo(무료, API 키 불필요)에서 오늘 실제 날씨와
+ *    초미세먼지(PM2.5, 대기질 API)를 나란히 받아 Gemini 의 참고 자료로 함께 넘긴다.
+ *    (일반 미세먼지 PM10 은 쓰지 않는다. 대기질 조회가 실패해도 날씨는 그대로 답한다.)
  *  → 키가 없거나 호출이 실패하면 { mode: "demo", reply: "...", reason, actions } 을 돌려주고,
  *    화면(app.js)은 내장된 시니어 맞춤 데모 답변으로 자동 전환한다.
  *
@@ -15,7 +16,7 @@
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 
 export const SYSTEM_PROMPT = [
   "당신은 '말벗 배움터'의 시니어 디지털 선생님입니다.",
@@ -31,7 +32,8 @@ export const SYSTEM_PROMPT = [
   "7. 병원 진단, 법률 판단, 투자·금융 결정은 단정하지 않고 전문가나 기관 상담을 권합니다. 응급 상황은 119를 안내합니다.",
   "8. 실제로 확인할 수 없는 정보(오늘의 날씨, 실시간 요금, 예약 가능 여부 등)는 안다고 말하지 않고, 확인하는 방법을 알려 줍니다.",
   "9. 모르는 것은 모른다고 말하고, 어디에 물어보면 되는지 알려 줍니다.",
-  "10. 어르신을 '어르신' 또는 '고객님'으로 부르고, 아이처럼 대하지 않습니다."
+  "10. 어르신을 '어르신' 또는 '고객님'으로 부르고, 아이처럼 대하지 않습니다.",
+  "11. 날씨 참고 자료에 초미세먼지(PM2.5)가 있으면 그 수치(㎍/㎥)와 등급(좋음·보통·나쁨·매우 나쁨)을 한 줄로 꼭 함께 알려 줍니다. 이때는 '초미세먼지'라는 쉬운 말로 쓰고 'PM2.5' 같은 영어 표기는 쓰지 않습니다. 미세먼지(PM10)는 자료에 없으니 따로 덧붙이지 않습니다."
 ].join("\n");
 
 const DEMO_NOTICE =
@@ -206,8 +208,90 @@ export function normalizeWeather(raw, cityKey) {
 const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000; // 10분 캐시 (같은 동네를 여러 번 물어도 부담 없이)
 const weatherCache = new Map();
 
+/* ---------- 초미세먼지(PM2.5) — Open-Meteo Air Quality (무료, API 키 불필요) ---------- */
+
+export const AIR_QUALITY_ENDPOINT = "https://air-quality-api.open-meteo.com/v1/air-quality";
+
+/** 환경부 초미세먼지(PM2.5) 등급 기준 (㎍/㎥) */
+export const PM25_THRESHOLDS = { good: 15, moderate: 35, bad: 75 };
+
+/** PM2.5 수치 → 등급 (좋음·보통·나쁨·매우 나쁨). 수치가 없으면 null. */
+export function pm25Grade(value) {
+  const v = typeof value === "number" && Number.isFinite(value) ? value : null;
+  if (v === null) return null;
+  if (v <= PM25_THRESHOLDS.good) return "좋음";
+  if (v <= PM25_THRESHOLDS.moderate) return "보통";
+  if (v <= PM25_THRESHOLDS.bad) return "나쁨";
+  return "매우 나쁨";
+}
+
+/** 등급별 한마디 (시니어께 그대로 읽어 드릴 말) */
+export function pm25Advice(grade) {
+  if (grade === "좋음") return "공기 깨끗하니 환기와 산책에 좋아요";
+  if (grade === "보통") return "야외 활동에 무난해요";
+  if (grade === "나쁨") return "외출할 때 KF80 이상 마스크를 쓰세요";
+  if (grade === "매우 나쁨") return "외출을 줄이고 KF94 마스크를 꼭 쓰세요";
+  return "";
+}
+
+/** Open-Meteo 대기질 응답 → { pm25, grade, advice, time } (수치 없으면 null) */
+export function normalizeAirQuality(raw, cityKey) {
+  const cur = raw && raw.current;
+  if (!cur || typeof cur.pm2_5 !== "number" || !Number.isFinite(cur.pm2_5)) return null;
+  const key = CITY_COORDS[cityKey] ? cityKey : DEFAULT_CITY;
+  const pm25 = Math.round(cur.pm2_5 * 10) / 10;
+  const grade = pm25Grade(pm25);
+  return {
+    cityKey: key,
+    city: CITY_COORDS[key].label,
+    pm25: pm25,
+    unit: "㎍/㎥",
+    grade: grade,
+    advice: pm25Advice(grade),
+    time: typeof cur.time === "string" ? cur.time : "",
+    fetchedAt: new Date().toISOString()
+  };
+}
+
+const AIR_CACHE_TTL_MS = 10 * 60 * 1000; // 날씨와 같은 10분 캐시 (pm2_5 값도 함께 캐싱)
+const airCache = new Map();
+
 export function clearWeatherCache() {
   weatherCache.clear();
+  airCache.clear();
+}
+
+/** Open-Meteo 대기질 호출. 실패하면 null (날씨는 그대로 동작하는 안전 폴백). */
+export async function fetchAirQuality(cityKey) {
+  const key = CITY_COORDS[cityKey] ? cityKey : DEFAULT_CITY;
+  const coord = CITY_COORDS[key];
+
+  const cached = airCache.get(key);
+  if (cached && Date.now() - cached.at < AIR_CACHE_TTL_MS) return cached.data;
+
+  const url =
+    AIR_QUALITY_ENDPOINT +
+    "?latitude=" + coord.lat +
+    "&longitude=" + coord.lon +
+    "&current=pm2_5" +
+    "&timezone=Asia%2FSeoul";
+
+  const controller = new AbortController();
+  const timer = setTimeout(function () { controller.abort(); }, 5000);
+  try {
+    const res = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+    if (!res || !res.ok) throw new Error("Open-Meteo Air Quality HTTP " + (res ? res.status : "no response"));
+    const raw = await res.json();
+    const data = normalizeAirQuality(raw, key);
+    if (!data) throw new Error("대기질 응답에 pm2_5 값이 없습니다");
+    airCache.set(key, { at: Date.now(), data: data });
+    return data;
+  } catch (err) {
+    console.warn("[말벗 배움터] 초미세먼지 조회 실패:", err && err.message ? err.message : err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Open-Meteo 호출. 실패하면 null (안전 폴백). */
@@ -244,12 +328,34 @@ export async function fetchWeather(cityKey) {
   }
 }
 
+/** 초미세먼지 수치 표기 (8 / 0.4 처럼 군더더기 없이) */
+export function pm25Text(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
+}
+
+/** 날씨와 초미세먼지를 함께 받아 온다 (두 조회를 나란히, 서로 기다리지 않는다) */
+export async function fetchWeatherWithAir(cityKey) {
+  const key = CITY_COORDS[cityKey] ? cityKey : DEFAULT_CITY;
+  const both = await Promise.all([fetchWeather(key), fetchAirQuality(key)]);
+  const weather = both[0];
+  const air = both[1];
+  if (!weather) return null;
+  return Object.assign({}, weather, {
+    pm25: air ? air.pm25 : null,
+    pm25Grade: air ? air.grade : null,
+    pm25Advice: air ? air.advice : "",
+    pm25Unit: air ? air.unit : "",
+    airTime: air ? air.time : ""
+  });
+}
+
 /** Gemini 에 넘길 참고 자료 문장 */
 export function weatherBrief(w) {
   if (!w) return "";
   const t = w.time ? w.time.replace("T", " ") : "";
   const lines = [
-    "[실시간 날씨 자료 — 기상 서비스(Open-Meteo)에서 방금 조회한 실제 값]",
+    "[실시간 날씨 자료 — 기상·대기질 서비스(Open-Meteo)에서 방금 조회한 실제 값]",
     "- 지역: " + w.city + (w.cityKey === DEFAULT_CITY && !w.explicit ? " (경기도 광명시, 서울 남서쪽 인근)" : ""),
     "- 조회 시각: " + (t ? t + " (한국 시간)" : "방금"),
     "- 지금 기온: " + w.temperature + "도" + (w.feelsLike !== null ? " (체감 " + w.feelsLike + "도)" : ""),
@@ -258,6 +364,13 @@ export function weatherBrief(w) {
     "- 하늘 상태: " + w.sky,
     "- 습도: " + (w.humidity !== null ? w.humidity + "%" : "자료 없음")
   ];
+  if (typeof w.pm25 === "number" && Number.isFinite(w.pm25)) {
+    lines.push(
+      "- 초미세먼지(PM2.5): " + pm25Text(w.pm25) + " ㎍/㎥ — " + (w.pm25Grade || pm25Grade(w.pm25)) +
+      (w.pm25Advice ? " (" + w.pm25Advice + ")" : "") +
+      (w.airTime ? " / 대기질 조회 시각 " + String(w.airTime).replace("T", " ") : "")
+    );
+  }
   return lines.join("\n");
 }
 
@@ -272,7 +385,18 @@ export function weatherInstruction(w) {
     "- 기온은 소수점을 빼고 '5도'처럼 읽습니다(4.6도는 5도). 최저·최고 기온과 강수확률도 함께 알려 주세요.",
     "- 비나 눈이 올 것 같으면 우산이나 미끄러운 길을 조심하라고 따뜻하게 당부하세요. 맑으면 외출하기 좋다고 알려 주세요.",
     "- 자료에 없는 시간대별 예보나 내일 날씨는 지어내지 말고, 아래 버튼이나 네이버 날씨에서 확인하도록 안내하세요."
-  ].join("\n");
+  ]
+    .concat(
+      typeof w.pm25 === "number" && Number.isFinite(w.pm25)
+        ? [
+            "- [실시간 날씨 자료]에 초미세먼지(PM2.5)가 있으면 수치(" + pm25Text(w.pm25) + " ㎍/㎥)와 등급(" + (w.pm25Grade || pm25Grade(w.pm25)) + ")을 한 줄로 꼭 함께 알려 주세요. 빠뜨리지 마세요.",
+            "- 초미세먼지는 '초미세먼지 ' + 숫자 + ' 마이크로그램, ' + 등급 처럼 쉽게 읽어 주세요. 등급은 좋음·보통·나쁨·매우 나쁨 중 하나입니다.",
+            "- '나쁨'이면 KF80 이상 마스크를 권하고, '매우 나쁨'이면 외출을 줄이고 마스크를 꼭 쓰라고 따뜻하게 당부하세요.",
+            "- 미세먼지(PM10)는 자료에 없고 알려 줄 필요도 없습니다. PM10 수치를 지어내거나 따로 덧붙이지 마세요."
+          ]
+        : ["- 이번 자료에는 초미세먼지 수치가 없습니다. 초미세먼지 숫자를 지어내지 말고, 궁금하면 네이버 날씨에서 확인하도록 안내하세요."]
+    )
+    .join("\n");
 }
 
 /* ============================================================
@@ -448,7 +572,7 @@ export default async function handler(req, res) {
       model: apiKey ? DEFAULT_MODEL : null,
       service: "말벗 배움터",
       version: APP_VERSION,
-      features: ["live-weather", "action-links"]
+      features: ["live-weather", "live-pm25", "action-links"]
     });
     return;
   }
@@ -501,7 +625,7 @@ export default async function handler(req, res) {
   if (isWeatherQuestion(message)) {
     const detected = detectCity(message);
     const cityKey = detected || DEFAULT_CITY;
-    const fetched = await fetchWeather(cityKey);
+    const fetched = await fetchWeatherWithAir(cityKey);
     // 캐시된 자료를 건드리지 않도록 복사본에 '질문에 지역이 있었는지'를 붙인다.
     if (fetched) weather = Object.assign({}, fetched, { explicit: detected !== null });
   }
@@ -520,7 +644,19 @@ export default async function handler(req, res) {
       model: DEFAULT_MODEL,
       actions: actions,
       weather: weather
-        ? { city: weather.city, temperature: weather.temperature, min: weather.min, max: weather.max, rainChance: weather.rainChance, sky: weather.sky, time: weather.time }
+        ? {
+            city: weather.city,
+            temperature: weather.temperature,
+            min: weather.min,
+            max: weather.max,
+            rainChance: weather.rainChance,
+            sky: weather.sky,
+            time: weather.time,
+            pm25: weather.pm25,
+            pm25Grade: weather.pm25Grade,
+            pm25Unit: weather.pm25Unit,
+            airTime: weather.airTime
+          }
         : null
     });
   } catch (err) {

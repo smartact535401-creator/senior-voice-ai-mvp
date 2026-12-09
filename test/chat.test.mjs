@@ -14,6 +14,10 @@
  *  9) Open-Meteo 응답 → 기온·최저/최고·강수확률·하늘 상태 정리, Gemini 참고 자료 문장
  * 10) (가짜 키·가짜 네트워크) 날씨 질문 → Open-Meteo 호출 + Gemini 에 실시간 날씨 자료 전달
  * 11) (가짜 키·가짜 네트워크) 날씨 API 실패 → 실시간 답변은 그대로, 버튼은 유지
+ * 12) 초미세먼지(PM2.5) 등급 판정·응답 정리·참고 자료/지시문 전달
+ * 13) (가짜 네트워크) 날씨 질문 → 대기질 API 도 나란히 호출, Gemini 에 PM2.5 수치·등급 전달
+ * 14) 대기질 API 가 실패해도 날씨·답변은 그대로 (안전 폴백)
+ * 15) 10분 캐시에 pm2_5 값도 함께 캐싱 (두 번째 질문은 다시 부르지 않는다)
  */
 import assert from "node:assert/strict";
 import handler, {
@@ -27,9 +31,18 @@ import handler, {
   weatherInstruction,
   buildActions,
   clearWeatherCache,
+  normalizeAirQuality,
+  pm25Grade,
+  pm25Advice,
+  pm25Text,
+  fetchWeather,
+  fetchAirQuality,
+  fetchWeatherWithAir,
   CITY_COORDS,
   DEFAULT_CITY,
-  ACTION_LINKS
+  ACTION_LINKS,
+  AIR_QUALITY_ENDPOINT,
+  PM25_THRESHOLDS
 } from "../api/chat.js";
 
 const realFetch = globalThis.fetch;
@@ -80,6 +93,14 @@ const SAMPLE_WEATHER = {
   }
 };
 
+const SAMPLE_AIR = {
+  latitude: 37.5,
+  longitude: 126.9,
+  timezone: "Asia/Seoul",
+  current_units: { time: "iso8601", interval: "seconds", pm2_5: "μg/m³" },
+  current: { time: "2026-12-09T10:00", interval: 3600, pm2_5: 8.0 }
+};
+
 let passed = 0;
 let failed = 0;
 function ok(name) {
@@ -106,7 +127,7 @@ async function run() {
     assert.equal(res.body.ok, true);
     assert.equal(res.body.mode, "demo");
     assert.equal(res.body.version, APP_VERSION);
-    assert.deepEqual(res.body.features, ["live-weather", "action-links"]);
+    assert.deepEqual(res.body.features, ["live-weather", "live-pm25", "action-links"]);
   });
 
   await check("POST 정상 질문 → 200, mode=demo, reason=missing_api_key, actions 배열", async () => {
@@ -364,6 +385,192 @@ async function run() {
     assert.equal(res.body.mode, "demo");
     assert.equal(res.body.reason, "upstream_error");
     assert.ok(res.body.actions.some((a) => a.url === "https://weather.naver.com/"));
+  });
+
+  /* ---------- 초미세먼지(PM2.5) ---------- */
+  await check("PM2.5 수치를 환경부 기준 등급으로 나눈다 (좋음/보통/나쁨/매우 나쁨)", async () => {
+    assert.equal(pm25Grade(0), "좋음");
+    assert.equal(pm25Grade(15), "좋음");
+    assert.equal(pm25Grade(16), "보통");
+    assert.equal(pm25Grade(35), "보통");
+    assert.equal(pm25Grade(36), "나쁨");
+    assert.equal(pm25Grade(75), "나쁨");
+    assert.equal(pm25Grade(76), "매우 나쁨");
+    assert.equal(pm25Grade(150), "매우 나쁨");
+    assert.equal(pm25Grade(null), null);
+    assert.equal(pm25Grade(undefined), null);
+    assert.equal(pm25Grade("8"), null);
+    assert.deepEqual(PM25_THRESHOLDS, { good: 15, moderate: 35, bad: 75 });
+    assert.match(pm25Advice("나쁨"), /마스크/);
+    assert.match(pm25Advice("매우 나쁨"), /외출을 줄이고/);
+    assert.match(pm25Advice("매우 나쁨"), /마스크/);
+    assert.equal(pm25Text(8), "8");
+    assert.equal(pm25Text(0.4), "0.4");
+    assert.equal(pm25Text(12.34), "12.3");
+    assert.equal(pm25Text(null), "");
+  });
+
+  await check("대기질 응답에서 pm2_5 만 뽑아 등급까지 정리한다", async () => {
+    const air = normalizeAirQuality(SAMPLE_AIR, "광명");
+    assert.ok(air, "정리된 대기질이 있어야 합니다");
+    assert.equal(air.city, "광명");
+    assert.equal(air.pm25, 8);
+    assert.equal(air.unit, "㎍/㎥");
+    assert.equal(air.grade, "좋음");
+    assert.match(air.advice, /환기/);
+    assert.equal(air.time, "2026-12-09T10:00");
+    // pm2_5 가 없거나 숫자가 아니면 null (PM10 만으로는 쓰지 않는다)
+    assert.equal(normalizeAirQuality({}, "광명"), null);
+    assert.equal(normalizeAirQuality(null, "광명"), null);
+    assert.equal(normalizeAirQuality({ current: { pm10: 45 } }, "광명"), null);
+    assert.equal(normalizeAirQuality({ current: { pm2_5: null } }, "광명"), null);
+  });
+
+  await check("참고 자료·지시문에 초미세먼지 수치와 등급이 들어가고 PM10 은 언급하지 않는다", async () => {
+    const withAir = Object.assign({}, sample, { pm25: 8, pm25Grade: "좋음", pm25Advice: pm25Advice("좋음"), airTime: "2026-12-09T10:00" });
+    const brief = weatherBrief(withAir);
+    assert.match(brief, /초미세먼지\(PM2\.5\): 8 ㎍\/㎥ — 좋음/);
+    assert.doesNotMatch(brief, /PM10/);
+
+    const bad = Object.assign({}, sample, { pm25: 48, pm25Grade: "나쁨", pm25Advice: pm25Advice("나쁨") });
+    assert.match(weatherBrief(bad), /48 ㎍\/㎥ — 나쁨/);
+
+    const instruction = weatherInstruction(withAir);
+    assert.match(instruction, /초미세먼지\(PM2\.5\)/);
+    assert.match(instruction, /한 줄로 꼭 함께/);
+    assert.match(instruction, /PM10/);
+    assert.match(instruction, /따로 덧붙이지/);
+
+    // 초미세먼지 자료가 없으면 숫자를 지어내지 말라는 안내로 바뀐다
+    const withoutAir = weatherInstruction(Object.assign({}, sample, { explicit: true }));
+    assert.match(withoutAir, /초미세먼지 수치가 없습니다/);
+    assert.doesNotMatch(weatherBrief(sample), /초미세먼지/);
+  });
+
+  await check("날씨 질문 → 대기질 API 도 나란히 호출, Gemini 에 PM2.5 수치·등급 전달", async () => {
+    clearWeatherCache();
+    process.env.GEMINI_API_KEY = "test-key";
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      calls.push({ url: u, init: init || {} });
+      if (u.indexOf("air-quality-api") !== -1) return jsonResponse(SAMPLE_AIR);
+      if (u.indexOf("api.open-meteo.com") !== -1) return jsonResponse(SAMPLE_WEATHER);
+      if (u.indexOf("generativelanguage.googleapis.com") !== -1) {
+        return jsonResponse({
+          candidates: [{ content: { parts: [{ text: "광명 오늘 날씨, 지금 4도\n\n1. 지금 4도입니다.\n2. 초미세먼지 8 마이크로그램, 좋음입니다.\n3. 이슬비가 내립니다.\n\n💡 우산을 챙기세요." }] } }]
+        });
+      }
+      throw new Error("예상하지 못한 호출: " + u);
+    };
+
+    const res = mockRes();
+    await handler({ method: "POST", body: { message: "오늘 날씨 알려줘" } }, res);
+    assert.equal(res.body.mode, "live");
+
+    const air = calls.find((c) => c.url.indexOf("air-quality-api") !== -1);
+    assert.ok(air, "대기질 API 를 호출해야 합니다");
+    assert.match(air.url, /^https:\/\/air-quality-api\.open-meteo\.com\/v1\/air-quality/);
+    assert.equal(air.url, AIR_QUALITY_ENDPOINT + "?latitude=37.477&longitude=126.866&current=pm2_5&timezone=Asia%2FSeoul");
+    assert.doesNotMatch(air.url, /pm10/);
+
+    assert.ok(res.body.weather, "응답에 날씨 요약이 있어야 합니다");
+    assert.equal(res.body.weather.pm25, 8);
+    assert.equal(res.body.weather.pm25Grade, "좋음");
+    assert.equal(res.body.weather.pm25Unit, "㎍/㎥");
+
+    const gemini = calls.find((c) => c.url.indexOf("generativelanguage") !== -1);
+    const payload = JSON.parse(gemini.init.body);
+    const contents = JSON.stringify(payload.contents);
+    assert.match(contents, /초미세먼지\(PM2\.5\): 8 ㎍\/㎥ — 좋음/);
+    assert.match(contents, /지금 기온: 4\.6도/);
+    const sys = payload.systemInstruction.parts[0].text;
+    assert.match(sys, /초미세먼지\(PM2\.5\)/);
+    assert.match(sys, /미세먼지\(PM10\)는 자료에 없고/);
+  });
+
+  await check("대기질 API 가 실패해도 날씨와 답변은 그대로 (안전 폴백)", async () => {
+    clearWeatherCache();
+    process.env.GEMINI_API_KEY = "test-key";
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      calls.push({ url: u, init: init || {} });
+      if (u.indexOf("air-quality-api") !== -1) return jsonResponse({ error: true, reason: "bad" }, 500);
+      if (u.indexOf("api.open-meteo.com") !== -1) return jsonResponse(SAMPLE_WEATHER);
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: "날씨입니다\n1. 하나\n2. 둘\n3. 셋\n\n💡 팁" }] } }] });
+    };
+    const res = mockRes();
+    await handler({ method: "POST", body: { message: "오늘 날씨 알려줘" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.mode, "live");
+    assert.ok(res.body.weather, "대기질이 실패해도 날씨는 살아 있어야 합니다");
+    assert.equal(res.body.weather.temperature, 4.6);
+    assert.equal(res.body.weather.pm25, null);
+    assert.equal(res.body.weather.pm25Grade, null);
+
+    const gemini = calls.find((c) => c.url.indexOf("generativelanguage") !== -1);
+    const payload = JSON.parse(gemini.init.body);
+    assert.match(JSON.stringify(payload.contents), /지금 기온: 4\.6도/);
+    assert.doesNotMatch(JSON.stringify(payload.contents), /초미세먼지\(PM2\.5\): \d/);
+    assert.match(payload.systemInstruction.parts[0].text, /초미세먼지 수치가 없습니다/);
+  });
+
+  await check("대기질도 10분 캐시에 함께 저장된다 (두 번째 질문은 다시 부르지 않는다)", async () => {
+    clearWeatherCache();
+    process.env.GEMINI_API_KEY = "test-key";
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      calls.push(u);
+      if (u.indexOf("air-quality-api") !== -1) return jsonResponse(SAMPLE_AIR);
+      if (u.indexOf("api.open-meteo.com") !== -1) return jsonResponse(SAMPLE_WEATHER);
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: "답변\n1. 하나\n2. 둘\n3. 셋\n\n💡 팁" }] } }] });
+    };
+    const first = mockRes();
+    await handler({ method: "POST", body: { message: "오늘 날씨 알려줘" } }, first);
+    assert.equal(first.body.weather.pm25, 8);
+    const airCallsAfterFirst = calls.filter((c) => c.indexOf("air-quality-api") !== -1).length;
+    assert.equal(airCallsAfterFirst, 1);
+
+    const second = mockRes();
+    await handler({ method: "POST", body: { message: "지금 날씨 어때" } }, second);
+    assert.equal(second.body.weather.pm25, 8);
+    assert.equal(calls.filter((c) => c.indexOf("air-quality-api") !== -1).length, 1, "10분 안에는 다시 부르지 않아야 합니다");
+
+    // 직접 호출도 캐시에서 바로 나온다
+    const air = await fetchAirQuality("광명");
+    assert.equal(air.pm25, 8);
+    assert.equal(calls.filter((c) => c.indexOf("air-quality-api") !== -1).length, 1);
+
+    // 캐시를 비우면 다시 부른다
+    clearWeatherCache();
+    const refreshed = await fetchAirQuality("광명");
+    assert.equal(refreshed.pm25, 8);
+    assert.equal(calls.filter((c) => c.indexOf("air-quality-api") !== -1).length, 2);
+  });
+
+  await check("초미세먼지 질문도 날씨·대기질을 함께 조회한다 (춘천)", async () => {
+    clearWeatherCache();
+    process.env.GEMINI_API_KEY = "test-key";
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      calls.push(u);
+      if (u.indexOf("air-quality-api") !== -1) return jsonResponse({ current: { time: "2026-12-09T10:00", pm2_5: 42.4 } });
+      if (u.indexOf("api.open-meteo.com") !== -1) return jsonResponse(SAMPLE_WEATHER);
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: "춘천 초미세먼지\n1. 하나\n2. 둘\n3. 셋\n\n💡 팁" }] } }] });
+    };
+    const res = mockRes();
+    await handler({ method: "POST", body: { message: "춘천 초미세먼지 어때" } }, res);
+    assert.equal(res.body.mode, "live");
+    assert.equal(res.body.weather.city, "춘천");
+    assert.equal(res.body.weather.pm25, 42.4);
+    assert.equal(res.body.weather.pm25Grade, "나쁨");
+    const air = calls.find((c) => c.indexOf("air-quality-api") !== -1);
+    assert.match(air, /latitude=37\.8813/);
+    const gemini = calls.find((c) => c.indexOf("generativelanguage") !== -1);
+    assert.ok(gemini);
   });
 
   /* ---------- 마무리 ---------- */
