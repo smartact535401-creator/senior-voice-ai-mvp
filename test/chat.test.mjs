@@ -701,6 +701,7 @@ async function run() {
     assert.match(NOTICE_SYSTEM_PROMPT, /준비물/);
     assert.match(NOTICE_SYSTEM_PROMPT, /세 줄/);
     assert.match(NOTICE_SYSTEM_PROMPT, /지어내지/);
+    assert.match(NOTICE_SYSTEM_PROMPT, /숫자와 단위/);
     assert.match(NOTICE_INSTRUCTION, /세 줄/);
     assert.equal(NOTICE_TASK, "notice");
     assert.equal(isNoticeTask("notice"), true);
