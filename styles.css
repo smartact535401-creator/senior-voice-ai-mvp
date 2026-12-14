@@ -770,6 +770,13 @@ body.modal-open { overflow: hidden; }
   .confirm-title { font-size: 1.3rem; }
 }
 
+@media (max-width: 480px) {
+  /* 좁은 휴대폰에서는 생활 도움 카드를 한 줄에 하나씩 (글자가 잘리지 않게) */
+  .help-grid { grid-template-columns: 1fr; }
+  .help-btn { grid-template-columns: auto 1fr; align-items: center; justify-items: start; gap: 0.2rem 0.7rem; min-height: 84px; }
+  .help-emoji { grid-row: span 2; }
+}
+
 @media (max-width: 380px) {
   .help-grid { grid-template-columns: 1fr; }
   .star-btn { width: 48px; }
