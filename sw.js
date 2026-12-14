@@ -3,7 +3,8 @@
    원칙
    1) 화면 뼈대(HTML·CSS·JS·아이콘)만 가볍게 캐시해, 전파가 약해도 화면이 열린다.
    2) /api/ 요청은 절대 캐시하지 않는다. AI 답변·날씨는 언제나 네트워크 직통.
-   3) HTML 은 network-first — 새로 배포하면 구버전 화면이 남지 않는다.
+   3) 화면·스크립트·스타일 모두 network-first — 새로 배포하면 구버전 화면이 남지 않는다.
+      (인터넷이 끊기면 캐시에 담아 둔 화면 뼈대로 연다)
    ============================================================ */
 
 const CACHE_VERSION = "malbeot-v1.4.0";
@@ -82,7 +83,7 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  event.respondWith(staleWhileRevalidate(request));
+  event.respondWith(networkFirstStatic(request));
 });
 
 /* ---------- HTML: 네트워크 먼저, 실패하면 캐시 ---------- */
@@ -104,19 +105,19 @@ async function networkFirst(request) {
   }
 }
 
-/* ---------- 그림·스타일·스크립트: 캐시 먼저, 뒤에서 새로 받기 ---------- */
-async function staleWhileRevalidate(request) {
+/* ---------- 그림·스타일·스크립트: 네트워크 먼저, 실패하면 캐시 ---------- */
+/* (캐시를 먼저 주면 새로 배포해도 예전 app.js·styles.css 가 한 번은 보이므로 네트워크를 먼저 본다) */
+async function networkFirstStatic(request) {
   const cache = await caches.open(CACHE_VERSION);
-  const cached = await cache.match(request);
-  const network = fetch(request)
-    .then(function (response) {
-      if (response && response.ok) cache.put(request, response.clone());
-      return response;
-    })
-    .catch(function () {
-      return cached;
-    });
-  return cached || network;
+  try {
+    const fresh = await fetch(request);
+    if (fresh && fresh.ok) cache.put(request, fresh.clone());
+    return fresh;
+  } catch (e) {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    return new Response("", { status: 504, statusText: "offline" });
+  }
 }
 
 /* ---------- 페이지에서 새로 고침을 요청할 때 ---------- */

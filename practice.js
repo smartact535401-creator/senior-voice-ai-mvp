@@ -579,9 +579,9 @@ function init() {
       const on = S.favs.indexOf(btn.dataset.star) !== -1;
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.textContent = on ? "★" : "☆";
-      const label = btn.getAttribute("aria-label") || "연습";
-      const name = label.replace(/를 내 단골 연습에 담기$/, "").replace(/을 내 단골 연습에 담기$/, "");
-      btn.setAttribute("aria-label", on ? name + " 단골 연습에서 빼기" : name + "을 내 단골 연습에 담기");
+      const text = (btn.closest(".course-item, .practice-item") || {}).textContent || "";
+      const name = text.replace(/[☆★]/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
+      btn.setAttribute("aria-label", on ? name + " — 단골 연습에서 빼기" : name + " — 단골 연습에 담기");
       btn.title = on ? "단골 연습에서 빼기" : "단골 연습에 담기";
     });
   }

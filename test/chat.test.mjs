@@ -668,6 +668,8 @@ async function run() {
     assert.match(sw, /url\.pathname\.indexOf\("\/api\/"\) === 0\) return/);
     assert.match(sw, /request\.mode === "navigate"/);
     assert.match(sw, /async function networkFirst/);
+    assert.match(sw, /async function networkFirstStatic/);
+    assert.match(sw, /event\.respondWith\(networkFirstStatic\(request\)\)/);
     assert.match(sw, /self\.addEventListener\("install"/);
     assert.match(sw, /self\.addEventListener\("activate"/);
     assert.match(sw, /self\.addEventListener\("fetch"/);
@@ -775,7 +777,7 @@ async function run() {
     ["119", "edu", "job", "voucher"].forEach((id) => {
       assert.match(htmlText, new RegExp('data-help="' + id + '"'), "생활 도움 " + id + " 가 있어야 합니다");
     });
-    assert.match(htmlText, /<script type="module" src="practice\.js"><\/script>/);
+    assert.match(htmlText, /<script type="module" src="practice\.js\?v=1\.4\.0"><\/script>/);
     // 코스 6개 + 연습 2개 = 별표 8개 (3개까지 담기)
     assert.equal((htmlText.match(/data-star="/g) || []).length, 8);
     assert.match(htmlText, /<span class="term" data-easy="추가 고르기">옵션<\/span>/);
@@ -898,7 +900,8 @@ async function run() {
     assert.match(sw, /"\/practice\.js"/);
     assert.match(sw, /const CACHE_VERSION = "malbeot-v1\.4\.0";/);
     const htmlText = readText("index.html");
-    assert.match(htmlText, /<script src="app\.js"><\/script>\s*<script type="module" src="practice\.js"><\/script>/);
+    assert.match(htmlText, /<script src="app\.js\?v=1\.4\.0"><\/script>\s*<script type="module" src="practice\.js\?v=1\.4\.0"><\/script>/);
+    assert.match(htmlText, /<link rel="stylesheet" href="styles\.css\?v=1\.4\.0">/);
     const app = readText("app.js");
     assert.match(app, /speak: speak/);
     assert.match(app, /ask: ask/);
