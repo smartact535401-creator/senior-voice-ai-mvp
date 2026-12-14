@@ -404,7 +404,8 @@ mark {
 
 /* ---------- 설치형 앱(홈 화면)으로 열렸을 때 ---------- */
 @media (display-mode: standalone) {
-  body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .site-header { padding-top: env(safe-area-inset-top); }
+  .site-footer { padding-bottom: calc(2.4rem + env(safe-area-inset-bottom)); }
   .site-footer .install-hint { display: none; } /* 이미 설치된 경우 안내 문단은 숨김 */
 }
 
@@ -418,9 +419,10 @@ mark {
   .brand-logo { width: 3rem; height: 3rem; }
   .brand-text h1 { font-size: 1.5rem; }
   .tagline { font-size: 0.85rem; }
-  .status-wrap { align-items: flex-start; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+  .status-wrap { align-items: flex-start; width: 100%; flex-direction: row; flex-wrap: wrap; row-gap: 0.55rem; align-items: center; justify-content: space-between; }
   .status-top { justify-content: flex-start; }
-  .install-btn { font-size: 0.86rem; padding: 0.45rem 0.8rem; min-height: 46px; }
+  /* 좁은 휴대폰(360px대)에서도 글자가 잘리지 않게 설치 단추는 한 줄을 다 쓰게 한다 */
+  .install-btn { flex: 1 1 100%; width: 100%; font-size: 0.95rem; padding: 0.55rem 0.8rem; min-height: 50px; }
   .status-sub { display: none; }
   .a11y-inner { gap: 0.5rem; }
   .a11y-label { width: 100%; font-size: 0.9rem; }
