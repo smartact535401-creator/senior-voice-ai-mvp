@@ -16,7 +16,7 @@
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
-export const APP_VERSION = "1.3.0";
+export const APP_VERSION = "1.4.0";
 
 export const SYSTEM_PROMPT = [
   "당신은 '말벗 배움터'의 시니어 디지털 선생님입니다.",
@@ -39,6 +39,37 @@ export const SYSTEM_PROMPT = [
 const DEMO_NOTICE =
   "지금은 시연 모드입니다. AI 열쇠(API 키)를 넣으면 실제 AI 선생님이 답합니다. " +
   "아래 준비된 답변으로 안내해 드릴게요.";
+
+/* ============================================================
+   0) 종이 안내문 '쉬운 말 통역기' (task: "notice")
+   - 안내문을 '언제까지 · 어디로 · 준비물' 세 줄로만 정리한다.
+   - 화면(practice.js)이 이 세 줄을 그대로 읽어 큰 글씨 카드로 보여 준다.
+   ============================================================ */
+
+export const NOTICE_SYSTEM_PROMPT = [
+  "당신은 '말벗 배움터'의 시니어 안내문 도우미입니다.",
+  "복지관·주민센터·병원·관공서의 안내문을 60~80대 어르신이 바로 알아들을 수 있게 정리합니다.",
+  "",
+  "반드시 지킬 규칙:",
+  "1. 답변은 정확히 세 줄만 씁니다. 다른 말은 앞뒤에 붙이지 않습니다.",
+  "2. 첫째 줄은 '언제까지: ...', 둘째 줄은 '어디로: ...', 셋째 줄은 '준비물: ...' 형식으로 씁니다.",
+  "3. 안내문에 없는 내용은 지어내지 말고 '안내문에 없음 — 전화로 확인'이라고 씁니다.",
+  "4. 날짜는 '12월 22일 화요일까지'처럼 요일을 붙여 읽기 쉽게 씁니다.",
+  "5. 어려운 말은 쉬운 말로 바꿉니다. 예: 접수→신청, 지참→가져오기, 반송→되돌려 보냄, 수강료→배우는 값.",
+  "6. 각 줄은 40자 안쪽으로 짧게 씁니다.",
+  "7. 돈을 보내라거나 링크를 누르라는 안내문이면, 세 줄 뒤에 '⚠️ 사기일 수 있습니다. 링크를 누르지 말고 112 또는 118에 확인하세요.'를 덧붙입니다."
+].join("\n");
+
+export const NOTICE_TASK = "notice";
+
+/** task 값이 'notice'(안내문 통역)인지 */
+export function isNoticeTask(task) {
+  return String(task || "").trim().toLowerCase() === NOTICE_TASK;
+}
+
+/** 안내문 요청에 함께 보내는 한 줄 지시 (사용자가 붙여넣은 본문은 그대로 뒤에 붙는다) */
+export const NOTICE_INSTRUCTION =
+  "아래 안내문을 어르신께 읽어 드릴 세 줄(언제까지 / 어디로 / 준비물)로만 정리해 주세요.";
 
 /* ============================================================
    1) 실시간 날씨 — Open-Meteo (무료, API 키 불필요)
@@ -489,14 +520,14 @@ function sanitizeHistory(history) {
 }
 
 /* ---------- Gemini 호출 ---------- */
-async function askGemini(message, history, apiKey, extraInstruction, weatherBlock) {
+async function askGemini(message, history, apiKey, extraInstruction, weatherBlock, systemPrompt) {
   const url = GEMINI_ENDPOINT + "/" + encodeURIComponent(DEFAULT_MODEL) + ":generateContent";
   const userParts = [];
   if (weatherBlock) userParts.push({ text: weatherBlock });
   userParts.push({ text: message });
 
   const body = {
-    systemInstruction: { parts: [{ text: SYSTEM_PROMPT + (extraInstruction || "") }] },
+    systemInstruction: { parts: [{ text: (systemPrompt || SYSTEM_PROMPT) + (extraInstruction || "") }] },
     contents: sanitizeHistory(history).concat([{ role: "user", parts: userParts }]),
     generationConfig: {
       temperature: 0.65,
@@ -572,7 +603,7 @@ export default async function handler(req, res) {
       model: apiKey ? DEFAULT_MODEL : null,
       service: "말벗 배움터",
       version: APP_VERSION,
-      features: ["live-weather", "live-pm25", "action-links"]
+      features: ["live-weather", "live-pm25", "action-links", "easy-notice", "kiosk-order", "phishing-training", "success-card", "favorite-drills"]
     });
     return;
   }
@@ -585,28 +616,34 @@ export default async function handler(req, res) {
 
   const body = await readBody(req);
   const message = String((body && body.message) || "").trim();
+  const noticeTask = isNoticeTask(body && body.task);
+  const maxLength = noticeTask ? 2000 : 1000; // 안내문은 길어서 조금 더 받는다
 
   if (!message) {
     sendJson(res, 400, {
       ok: false,
       error: "empty_message",
-      message: "말씀이 비어 있습니다. 하고 싶은 말을 적어 주세요.",
+      message: noticeTask
+        ? "안내문이 비어 있습니다. 붙여넣거나 말로 적어 주세요."
+        : "말씀이 비어 있습니다. 하고 싶은 말을 적어 주세요.",
       actions: []
     });
     return;
   }
-  if (message.length > 1000) {
+  if (message.length > maxLength) {
     sendJson(res, 413, {
       ok: false,
       error: "message_too_long",
-      message: "말씀이 너무 깁니다. 짧게 나누어 물어봐 주세요.",
+      message: noticeTask
+        ? "안내문이 너무 깁니다. 필요한 부분만 나누어 넣어 주세요."
+        : "말씀이 너무 깁니다. 짧게 나누어 물어봐 주세요.",
       actions: []
     });
     return;
   }
 
   // 질문에 맞는 파란색 바로가기 버튼 (실시간 답변·시연 모드 모두 함께 보낸다)
-  const actions = buildActions(message);
+  const actions = noticeTask ? [] : buildActions(message);
 
   // 키가 없으면 시연 모드로 우아하게 안내 (화면은 내장 데모 답변 사용)
   if (!apiKey) {
@@ -614,9 +651,46 @@ export default async function handler(req, res) {
       mode: "demo",
       reply: DEMO_NOTICE,
       reason: "missing_api_key",
+      task: noticeTask ? NOTICE_TASK : "chat",
       model: null,
       actions: actions
     });
+    return;
+  }
+
+  /* ---------- 종이 안내문 쉬운 말 통역 (task: "notice") ---------- */
+  if (noticeTask) {
+    try {
+      const reply = await askGemini(
+        NOTICE_INSTRUCTION + "\n\n[안내문]\n" + message,
+        [],
+        apiKey,
+        "",
+        "",
+        NOTICE_SYSTEM_PROMPT
+      );
+      sendJson(res, 200, {
+        mode: "live",
+        reply: reply,
+        task: NOTICE_TASK,
+        model: DEFAULT_MODEL,
+        actions: []
+      });
+    } catch (err) {
+      console.error("[말벗 배움터] 안내문 정리 실패:", err && err.message, err && err.detail ? err.detail : "");
+      const status = err && err.status ? err.status : 500;
+      sendJson(res, 200, {
+        mode: "demo",
+        reply: DEMO_NOTICE,
+        reason:
+          status === 429 ? "rate_limited" :
+          status === 400 || status === 403 ? "invalid_api_key_or_request" :
+          err && err.name === "AbortError" ? "timeout" : "upstream_error",
+        task: NOTICE_TASK,
+        model: null,
+        actions: []
+      });
+    }
     return;
   }
 

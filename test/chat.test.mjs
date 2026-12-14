@@ -19,6 +19,12 @@
  * 14) 대기질 API 가 실패해도 날씨·답변은 그대로 (안전 폴백)
  * 15) 10분 캐시에 pm2_5 값도 함께 캐싱 (두 번째 질문은 다시 부르지 않는다)
  * 16) 설치형 앱(PWA) 구성 — manifest.json 유효성·필수 항목, 아이콘 192/512/마스커블 실제 크기·불투명, index.html 의 manifest·apple-touch-icon·설치 단추, sw.js 의 /api/ 캐시 금지·HTML network-first, app.js 의 서비스 워커 등록, 버전 표기 일치
+ * 17) (v1.4.0) 종이 안내문 통역 — task:"notice" 지시문·2000자 허용·키 없을 때 시연 모드
+ * 18) (v1.4.0) 화면 구성 — 쉬운 말 스위치·내 단골 연습·연습 카드 4종·생활 도움 4종·버전 v1.4.0
+ * 19) (v1.4.0) 연습 데이터 — 보이스피싱 5종(안전/위험 선택지)·키오스크 메뉴·옵션·합계
+ * 20) (v1.4.0) 쉬운 말 사전·10초 힌트·단골 3개 제한
+ * 21) (v1.4.0) 안내문 3줄 파싱(AI 답변/데모 직접 추출)·성공 인증 카드 문구·그림
+ * 22) (v1.4.0) practice.js 가 서비스 워커 셸에 들어 있고 화면이 모듈로 불러온다
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -46,8 +52,31 @@ import handler, {
   DEFAULT_CITY,
   ACTION_LINKS,
   AIR_QUALITY_ENDPOINT,
-  PM25_THRESHOLDS
+  PM25_THRESHOLDS,
+  NOTICE_SYSTEM_PROMPT,
+  NOTICE_INSTRUCTION,
+  NOTICE_TASK,
+  isNoticeTask
 } from "../api/chat.js";
+import {
+  PRACTICE_VERSION,
+  PHISHING_SCENARIOS,
+  KIOSK_MENU,
+  KIOSK_OPTIONS,
+  kioskTotal,
+  HELP_CARDS,
+  EASY_WORDS,
+  easyWord,
+  NOTICE_SAMPLE,
+  parseNoticeSummary,
+  demoNoticeSummary,
+  formatKoreanDate,
+  cardMessage,
+  drawSuccessCard,
+  FAVORITES_MAX,
+  FAVORITES_KEY,
+  HINT_DELAY_MS
+} from "../practice.js";
 
 const realFetch = globalThis.fetch;
 const realKey = process.env.GEMINI_API_KEY;
@@ -131,7 +160,16 @@ async function run() {
     assert.equal(res.body.ok, true);
     assert.equal(res.body.mode, "demo");
     assert.equal(res.body.version, APP_VERSION);
-    assert.deepEqual(res.body.features, ["live-weather", "live-pm25", "action-links"]);
+    assert.deepEqual(res.body.features, [
+      "live-weather",
+      "live-pm25",
+      "action-links",
+      "easy-notice",
+      "kiosk-order",
+      "phishing-training",
+      "success-card",
+      "favorite-drills"
+    ]);
   });
 
   await check("POST 정상 질문 → 200, mode=demo, reason=missing_api_key, actions 배열", async () => {
@@ -621,12 +659,12 @@ async function run() {
     assert.match(htmlText, /<link rel="manifest" href="manifest\.json">/);
     assert.match(htmlText, /<link rel="apple-touch-icon" href="assets\/icon-192\.png"[^>]*>/);
     assert.match(htmlText, /id="installBtn"[^>]*hidden/);
-    assert.match(htmlText, /v1\.3\.0/);
+    assert.match(htmlText, /v1\.4\.0/);
   });
 
   await check("sw.js 가 /api/ 는 캐시하지 않고 HTML 은 network-first 로 다룬다", async () => {
     const sw = readText("sw.js");
-    assert.match(sw, /const CACHE_VERSION = "malbeot-v1\.3\.0";/);
+    assert.match(sw, /const CACHE_VERSION = "malbeot-v1\.4\.0";/);
     assert.match(sw, /url\.pathname\.indexOf\("\/api\/"\) === 0\) return/);
     assert.match(sw, /request\.mode === "navigate"/);
     assert.match(sw, /async function networkFirst/);
@@ -640,15 +678,230 @@ async function run() {
     assert.match(app, /navigator\.serviceWorker\.register\("\/sw\.js"\)/);
     assert.match(app, /addEventListener\("beforeinstallprompt"/);
     assert.match(app, /addEventListener\("appinstalled"/);
-    assert.match(app, /const APP_VERSION = "1\.3\.0";/);
+    assert.match(app, /const APP_VERSION = "1\.4\.0";/);
   });
 
-  await check("버전 표기가 package.json·api·화면·서비스 워커에서 모두 1.3.0 으로 같다", async () => {
+  await check("버전 표기가 package.json·api·화면·서비스 워커에서 모두 1.4.0 으로 같다", async () => {
     const pkg = JSON.parse(readText("package.json"));
     assert.equal(pkg.version, APP_VERSION);
     assert.ok(readText("app.js").includes('const APP_VERSION = "' + APP_VERSION + '";'));
     assert.ok(readText("sw.js").includes("malbeot-v" + APP_VERSION));
     assert.ok(readText("index.html").includes("v" + APP_VERSION));
+  });
+
+  /* ============================================================
+     v1.4.0 — 종이 안내문 통역 / 연습 화면 / 쉬운 말 / 성공 인증 카드
+     ============================================================ */
+
+  await check("안내문 통역 지시문이 '언제까지·어디로·준비물' 세 줄과 쉬운 말 규칙을 담고 있다", async () => {
+    assert.match(NOTICE_SYSTEM_PROMPT, /언제까지/);
+    assert.match(NOTICE_SYSTEM_PROMPT, /어디로/);
+    assert.match(NOTICE_SYSTEM_PROMPT, /준비물/);
+    assert.match(NOTICE_SYSTEM_PROMPT, /세 줄/);
+    assert.match(NOTICE_SYSTEM_PROMPT, /지어내지/);
+    assert.match(NOTICE_INSTRUCTION, /세 줄/);
+    assert.equal(NOTICE_TASK, "notice");
+    assert.equal(isNoticeTask("notice"), true);
+    assert.equal(isNoticeTask(" NOTICE "), true);
+    assert.equal(isNoticeTask(""), false);
+    assert.equal(isNoticeTask("chat"), false);
+  });
+
+  await check("안내문(task:notice) 요청 → 길이 1,200자까지 받고 안내문 프롬프트로 Gemini 호출", async () => {
+    clearWeatherCache();
+    process.env.GEMINI_API_KEY = "test-key";
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: String(url), init: init || {} });
+      return jsonResponse({
+        candidates: [{ content: { parts: [{ text: "언제까지: 12월 22일 화요일까지\n어디로: 하안동 행정복지센터 2층\n준비물: 신분증, 주민등록등본" }] } }]
+      });
+    };
+    const notice = "신청 기간: 2026년 12월 22일(화)까지\n신청 장소: 하안동 행정복지센터 2층 복지상담실\n준비물: 신분증, 주민등록등본 1부\n" + "안내 ".repeat(400);
+    assert.ok(notice.length > 1000, "1,000자를 넘는 안내문이어야 합니다");
+    const res = mockRes();
+    await handler({ method: "POST", body: { message: notice, task: "notice" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.mode, "live");
+    assert.equal(res.body.task, "notice");
+    assert.deepEqual(res.body.actions, []);
+    assert.match(res.body.reply, /언제까지/);
+
+    const gemini = calls.find((c) => c.url.indexOf("generativelanguage.googleapis.com") !== -1);
+    assert.ok(gemini, "Gemini 를 호출해야 합니다");
+    const payload = JSON.parse(gemini.init.body);
+    assert.match(payload.systemInstruction.parts[0].text, /시니어 안내문 도우미/);
+    assert.match(payload.systemInstruction.parts[0].text, /언제까지/);
+    const contents = JSON.stringify(payload.contents);
+    assert.match(contents, /하안동 행정복지센터/);
+    assert.match(contents, /세 줄/);
+    assert.equal(calls.filter((c) => c.url.indexOf("api.open-meteo.com") !== -1).length, 0, "안내문에는 날씨를 부르지 않습니다");
+  });
+
+  await check("안내문 요청에 키가 없으면 200 + mode=demo + task=notice", async () => {
+    delete process.env.GEMINI_API_KEY;
+    const res = mockRes();
+    await handler({ method: "POST", body: { message: "12월 22일까지 신청", task: "notice" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.mode, "demo");
+    assert.equal(res.body.reason, "missing_api_key");
+    assert.equal(res.body.task, "notice");
+    assert.deepEqual(res.body.actions, []);
+  });
+
+  await check("안내문이 비었거나 2,000자를 넘으면 400/413", async () => {
+    delete process.env.GEMINI_API_KEY;
+    const empty = mockRes();
+    await handler({ method: "POST", body: { message: "  ", task: "notice" } }, empty);
+    assert.equal(empty.statusCode, 400);
+    assert.equal(empty.body.error, "empty_message");
+
+    const long = mockRes();
+    await handler({ method: "POST", body: { message: "가".repeat(2001), task: "notice" } }, long);
+    assert.equal(long.statusCode, 413);
+    assert.equal(long.body.error, "message_too_long");
+  });
+
+  await check("화면에 쉬운 말 스위치·내 단골 연습·연습 카드 4종·생활 도움 4종이 있다", async () => {
+    const htmlText = readText("index.html");
+    assert.match(htmlText, /id="easyToggle"[^>]*role="switch"/);
+    assert.match(htmlText, /쉬운 말 보기/);
+    assert.match(htmlText, /id="favoritesBar"/);
+    assert.match(htmlText, /id="favList"/);
+    assert.match(htmlText, /내 단골 연습/);
+    ["phishing", "kiosk", "notice", "card"].forEach((id) => {
+      assert.match(htmlText, new RegExp('data-act="' + id + '"'), "연습 카드 " + id + " 가 있어야 합니다");
+    });
+    ["119", "edu", "job", "voucher"].forEach((id) => {
+      assert.match(htmlText, new RegExp('data-help="' + id + '"'), "생활 도움 " + id + " 가 있어야 합니다");
+    });
+    assert.match(htmlText, /<script type="module" src="practice\.js"><\/script>/);
+    // 코스 6개 + 연습 2개 = 별표 8개 (3개까지 담기)
+    assert.equal((htmlText.match(/data-star="/g) || []).length, 8);
+    assert.match(htmlText, /<span class="term" data-easy="추가 고르기">옵션<\/span>/);
+    assert.match(htmlText, /v1\.4\.0/);
+  });
+
+  await check("보이스피싱 시나리오 5종 — 가족·정부지원금·검찰·택배·카드, 모두 안전/위험 선택지가 있다", async () => {
+    assert.equal(PHISHING_SCENARIOS.length, 5);
+    const ids = PHISHING_SCENARIOS.map((s) => s.id);
+    ["family", "refund", "prosecutor", "parcel", "card"].forEach((id) => assert.ok(ids.includes(id), id));
+    assert.ok(PHISHING_SCENARIOS.some((s) => s.kind === "문자"));
+    assert.ok(PHISHING_SCENARIOS.some((s) => s.kind === "전화"));
+    PHISHING_SCENARIOS.forEach((s) => {
+      assert.ok(s.title && s.text && s.from);
+      assert.ok(s.choices.length >= 2, s.id + " 선택지");
+      assert.ok(s.choices.some((c) => c.safe === true), s.id + " 안전 선택지");
+      assert.ok(s.choices.some((c) => c.safe === false), s.id + " 위험 선택지");
+      s.choices.forEach((c) => assert.ok(c.label && c.why, s.id + " 선택지 설명"));
+      assert.ok(Array.isArray(s.lesson) && s.lesson.length >= 2, s.id + " 대처법");
+    });
+    const joined = JSON.stringify(PHISHING_SCENARIOS);
+    assert.match(joined, /112|118/, "신고 번호 안내가 있어야 합니다");
+    assert.doesNotMatch(joined, /안전계좌로 돈을 보내세요/);
+  });
+
+  await check("모의 키오스크 — 메뉴 3종·옵션 4종·합계 계산", async () => {
+    assert.equal(KIOSK_MENU.length, 3);
+    assert.ok(KIOSK_MENU.every((m) => typeof m.price === "number" && m.price > 0));
+    assert.ok(KIOSK_OPTIONS.some((o) => o.label === "포장"));
+    assert.ok(KIOSK_OPTIONS.some((o) => o.label === "그냥 이대로"));
+    assert.equal(kioskTotal(KIOSK_MENU[0], KIOSK_OPTIONS[0]), 3000);
+    assert.equal(kioskTotal(KIOSK_MENU[1], KIOSK_OPTIONS[2]), 3000);
+    assert.equal(kioskTotal(null, null), 0);
+  });
+
+  await check("쉬운 말 사전 — 옵션/장바구니/결제하기/인증을 쉬운 말로 바꾼다", async () => {
+    assert.equal(EASY_WORDS["옵션"], "추가 고르기");
+    assert.equal(EASY_WORDS["장바구니"], "담아둔 것");
+    assert.equal(EASY_WORDS["결제하기"], "돈 내기");
+    assert.equal(EASY_WORDS["인증"], "본인 확인");
+    assert.equal(easyWord("옵션"), "추가 고르기");
+    assert.equal(easyWord("사과"), "사과");
+  });
+
+  await check("10초 힌트·단골 3개 제한·저장 열쇠가 정해져 있다", async () => {
+    assert.equal(HINT_DELAY_MS, 10000);
+    assert.equal(FAVORITES_MAX, 3);
+    assert.equal(FAVORITES_KEY, "malbut.favs");
+    const practice = readText("practice.js");
+    assert.match(practice, /HINT_DELAY_MS = 10000/);
+    assert.match(practice, /hint-blink/);
+    assert.match(practice, /saveJson\(FAVORITES_KEY/);
+    assert.match(practice, /tel:119/);
+    assert.match(practice, /119에 전화할까요/);
+    assert.match(practice, /toBlob/);
+    assert.match(practice, /task: "notice"/);
+    assert.match(practice, /data-modal-close/);
+    assert.equal(PRACTICE_VERSION, APP_VERSION);
+  });
+
+  await check("생활 도움 카드 — 119 확인창 + 배움터·일자리·바우처 3줄 안내와 https 주소", async () => {
+    ["edu", "job", "voucher"].forEach((key) => {
+      const card = HELP_CARDS[key];
+      assert.ok(card, key);
+      assert.equal(card.lines.length, 3, key + " 세 줄");
+      assert.match(card.link.url, /^https:\/\//);
+    });
+    assert.match(HELP_CARDS.job.link.url, /seniorro\.or\.kr/);
+    assert.match(HELP_CARDS.voucher.link.url, /lllcard\.kr/);
+    const practice = readText("practice.js");
+    assert.match(practice, /href = "tel:119"/);
+    assert.match(practice, /네, 119에 전화해요/);
+    assert.match(practice, /컴퓨터\(PC\)에서는 전화가 걸리지 않습니다/);
+  });
+
+  await check("AI 답변에서 '언제까지·어디로·준비물' 세 줄을 뽑아낸다", async () => {
+    const reply = "**언제까지**: 12월 22일 화요일까지\n- 어디로 : 하안동 행정복지센터 2층\n3. 준비물: 신분증, 주민등록등본";
+    const parsed = parseNoticeSummary(reply);
+    assert.equal(parsed.when, "12월 22일 화요일까지");
+    assert.equal(parsed.where, "하안동 행정복지센터 2층");
+    assert.equal(parsed.bring, "신분증, 주민등록등본");
+
+    const empty = parseNoticeSummary("그냥 설명하는 글입니다.");
+    assert.deepEqual(empty, { when: "", where: "", bring: "" });
+    assert.deepEqual(parseNoticeSummary(null), { when: "", where: "", bring: "" });
+  });
+
+  await check("시연 모드에서도 안내문에서 날짜·장소·준비물을 직접 찾는다", async () => {
+    const summary = demoNoticeSummary(NOTICE_SAMPLE);
+    assert.match(summary.when, /12월 22일/);
+    assert.match(summary.where, /행정복지센터/);
+    assert.match(summary.bring, /신분증/);
+
+    const nothing = demoNoticeSummary("안녕하세요");
+    assert.match(nothing.when, /안내문에 없습니다/);
+    assert.match(nothing.where, /안내문에 없습니다/);
+    assert.match(nothing.bring, /안내문에 없습니다/);
+    assert.match(NOTICE_SAMPLE, /준비물/);
+  });
+
+  await check("성공 인증 카드 — 날짜·자랑 문구·그림 그리기가 동작한다", async () => {
+    const date = formatKoreanDate(new Date(2026, 11, 14));
+    assert.equal(date, "2026년 12월 14일 월요일");
+    const msg = cardMessage({ nickname: "고효종", task: "모의 키오스크 주문", date: date });
+    assert.match(msg, /고효종/);
+    assert.match(msg, /모의 키오스크 주문/);
+    assert.match(msg, /2026년 12월 14일 월요일/);
+    assert.match(msg, /말벗 배움터/);
+
+    // Node 에는 canvas 가 없으므로 가짜 canvas 로 안전하게 빠져나오는지 본다
+    const fake = { width: 0, height: 0, getContext: () => null };
+    const drawn = drawSuccessCard(fake, { nickname: "어르신", task: "보이스피싱 모의 훈련", date: date });
+    assert.equal(drawn, fake);
+    assert.equal(fake.width, 1080);
+    assert.equal(fake.height, 1350);
+  });
+
+  await check("practice.js 가 서비스 워커 셸 목록에 들어 있고 화면이 모듈로 불러온다", async () => {
+    const sw = readText("sw.js");
+    assert.match(sw, /"\/practice\.js"/);
+    assert.match(sw, /const CACHE_VERSION = "malbeot-v1\.4\.0";/);
+    const htmlText = readText("index.html");
+    assert.match(htmlText, /<script src="app\.js"><\/script>\s*<script type="module" src="practice\.js"><\/script>/);
+    const app = readText("app.js");
+    assert.match(app, /speak: speak/);
+    assert.match(app, /ask: ask/);
   });
 
   /* ---------- 마무리 ---------- */

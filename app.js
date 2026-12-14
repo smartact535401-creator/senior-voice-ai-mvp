@@ -8,7 +8,7 @@
   "use strict";
 
   /* ---------- 버전 ---------- */
-  const APP_VERSION = "1.3.0"; // 화면 표시·서비스 워커 캐시 이름과 함께 올린다
+  const APP_VERSION = "1.4.0"; // 화면 표시·서비스 워커 캐시 이름과 함께 올린다
 
   /* ---------- 요소 ---------- */
   const html = document.documentElement;
@@ -819,7 +819,8 @@
       "안녕하세요, 어르신. 저는 말로 가르쳐 드리는 선생님입니다.\n\n" +
       "1. 마이크 단추를 누르고 궁금한 것을 말씀하세요.\n" +
       "2. '오늘 배울 것' 단추를 누르면 준비된 수업을 바로 해 볼 수 있습니다.\n" +
-      "3. 답은 '다시 듣기'로 소리로 들으실 수 있습니다.\n\n" +
+      "3. '직접 해 보는 연습'에서 키오스크 주문과 보이스피싱 훈련을 해 볼 수 있습니다.\n" +
+      "4. 답은 '다시 듣기'로 소리로 들으실 수 있습니다.\n\n" +
       "💡 글씨가 작으면 위쪽에서 '아주 크게'를 눌러 주세요.";
     addAIMessage(welcome, { autoRead: false });
   }
@@ -891,5 +892,18 @@
   });
 
   // 디버그용(개발자 도구에서 확인)
-  window.__malbut = { state: state, demo: DEMO, demoText: demoText, localActions: localActions, version: APP_VERSION, isStandalone: isStandalone };
+  window.__malbut = {
+    state: state,
+    demo: DEMO,
+    demoText: demoText,
+    localActions: localActions,
+    version: APP_VERSION,
+    isStandalone: isStandalone,
+    // 연습 화면(practice.js)이 같은 목소리·같은 대화를 쓰도록 넘겨준다
+    speak: speak,
+    stopSpeaking: stopSpeaking,
+    announce: announce,
+    ask: ask,
+    setBadge: setBadge
+  };
 })();

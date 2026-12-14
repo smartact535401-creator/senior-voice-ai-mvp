@@ -1,16 +1,17 @@
 /* ============================================================
-   말벗 배움터 — 서비스 워커 (v1.3.0)
+   말벗 배움터 — 서비스 워커 (v1.4.0)
    원칙
    1) 화면 뼈대(HTML·CSS·JS·아이콘)만 가볍게 캐시해, 전파가 약해도 화면이 열린다.
    2) /api/ 요청은 절대 캐시하지 않는다. AI 답변·날씨는 언제나 네트워크 직통.
    3) HTML 은 network-first — 새로 배포하면 구버전 화면이 남지 않는다.
    ============================================================ */
 
-const CACHE_VERSION = "malbeot-v1.3.0";
+const CACHE_VERSION = "malbeot-v1.4.0";
 const SHELL_URLS = [
   "/",
   "/styles.css",
   "/app.js",
+  "/practice.js",
   "/manifest.json",
   "/assets/logo.png",
   "/assets/icon-192.png",
