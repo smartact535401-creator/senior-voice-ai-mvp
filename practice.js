@@ -672,7 +672,7 @@ function init() {
     if (!S.hint || !S.hint.plan) return;
     if (S.hint.timer) clearTimeout(S.hint.timer);
     $$(".hint-blink").forEach(function (el) { el.classList.remove("hint-blink"); });
-    $$(".panel-hint").forEach(function (el) { el.hidden = true; });
+    // 힌트 글자는 지우지 않는다 — 지우면 화면이 갑자기 줄어들어 누르려던 단추가 움직인다.
     const plan = S.hint.plan;
     S.hint.timer = setTimeout(function () {
       const target = plan.target();
