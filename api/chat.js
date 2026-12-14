@@ -16,7 +16,7 @@
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
-export const APP_VERSION = "1.2.0";
+export const APP_VERSION = "1.3.0";
 
 export const SYSTEM_PROMPT = [
   "당신은 '말벗 배움터'의 시니어 디지털 선생님입니다.",

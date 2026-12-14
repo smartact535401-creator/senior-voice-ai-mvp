@@ -7,6 +7,9 @@
 (function () {
   "use strict";
 
+  /* ---------- 버전 ---------- */
+  const APP_VERSION = "1.3.0"; // 화면 표시·서비스 워커 캐시 이름과 함께 올린다
+
   /* ---------- 요소 ---------- */
   const html = document.documentElement;
   const micBtn = document.getElementById("micBtn");
@@ -22,6 +25,9 @@
   const askInput = document.getElementById("askInput");
   const clearBtn = document.getElementById("clearBtn");
   const fontButtons = Array.from(document.querySelectorAll(".chip[data-font]"));
+  const installBtn = document.getElementById("installBtn");
+  const versionChip = document.getElementById("versionChip");
+  const footerVersion = document.getElementById("footerVersion");
 
   /* ---------- 상태 ---------- */
   const state = {
@@ -73,6 +79,19 @@
     if (!state.autoRead) stopSpeaking();
     announce(state.autoRead ? "자동 읽어주기를 켰습니다." : "자동 읽어주기를 껐습니다.");
   });
+
+  /* ---------- 버전 표시 ---------- */
+  function applyVersion(serverVersion) {
+    const shown = "v" + APP_VERSION;
+    if (versionChip) {
+      versionChip.textContent = shown;
+      versionChip.title = serverVersion && serverVersion !== APP_VERSION
+        ? "화면은 v" + APP_VERSION + " · 서버는 v" + serverVersion + " (새로 고치면 최신으로 바뀝니다)"
+        : "앱 버전 " + shown;
+    }
+    if (footerVersion) footerVersion.textContent = "말벗 배움터 " + shown;
+  }
+  applyVersion(null);
 
   /* ---------- 연결 상태 배지 ---------- */
   function setBadge(mode) {
@@ -740,6 +759,10 @@
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       setBadge(data && data.mode === "live" ? "live" : "demo");
+      applyVersion(data && data.version ? String(data.version) : null);
+      if (data && data.version && data.version !== APP_VERSION) {
+        console.info("[말벗 배움터] 서버 버전 v" + data.version + " · 화면 버전 v" + APP_VERSION);
+      }
     } catch (e) {
       setBadge("demo");
     }
@@ -801,6 +824,64 @@
     addAIMessage(welcome, { autoRead: false });
   }
 
+  /* ---------- 설치형 앱(PWA) ---------- */
+  let deferredInstallPrompt = null;
+
+  function isStandalone() {
+    try {
+      return (
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true
+      );
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function showInstallButton(show) {
+    if (!installBtn) return;
+    installBtn.hidden = !show || isStandalone();
+  }
+
+  // 브라우저가 "설치할 수 있다"고 알려 올 때만 단추를 보여 준다
+  window.addEventListener("beforeinstallprompt", function (event) {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    showInstallButton(true);
+  });
+
+  if (installBtn) {
+    installBtn.addEventListener("click", async function () {
+      if (!deferredInstallPrompt) return;
+      installBtn.disabled = true;
+      try {
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+      } catch (e) {
+        /* 사용자가 창을 닫아도 화면 동작에는 지장 없음 */
+      }
+      deferredInstallPrompt = null;
+      installBtn.disabled = false;
+      showInstallButton(false);
+      announce("설치 창을 열었습니다. 안내에 따라 홈 화면에 추가해 주세요.");
+    });
+  }
+
+  window.addEventListener("appinstalled", function () {
+    deferredInstallPrompt = null;
+    showInstallButton(false);
+    announce("홈 화면에 앱으로 추가했습니다. 이제 아이콘을 눌러 바로 여실 수 있습니다.");
+  });
+
+  // 서비스 워커: 오프라인일 때 화면 뼈대만 담당하고, /api/ 요청은 그대로 통과시킨다
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function (err) {
+        console.info("[말벗 배움터] 서비스 워커를 등록하지 못했습니다:", err && err.message);
+      });
+    });
+  }
+
   renderWelcome();
   checkStatus();
 
@@ -810,5 +891,5 @@
   });
 
   // 디버그용(개발자 도구에서 확인)
-  window.__malbut = { state: state, demo: DEMO, demoText: demoText, localActions: localActions };
+  window.__malbut = { state: state, demo: DEMO, demoText: demoText, localActions: localActions, version: APP_VERSION, isStandalone: isStandalone };
 })();

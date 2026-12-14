@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "말벗 배움터 — 시니어 AI·디지털 교실",
+  "short_name": "말벗 배움터",
+  "description": "말로 물어보면 세 단계로 알려 주는 시니어 AI·디지털 교실. 스마트폰·카카오톡·기차표·병원 예약·보이스피싱 예방을 소리로 배웁니다.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#16305a",
+  "background_color": "#f7f9fc",
+  "categories": ["education", "lifestyle"],
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

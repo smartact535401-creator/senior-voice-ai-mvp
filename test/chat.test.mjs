@@ -18,8 +18,12 @@
  * 13) (가짜 네트워크) 날씨 질문 → 대기질 API 도 나란히 호출, Gemini 에 PM2.5 수치·등급 전달
  * 14) 대기질 API 가 실패해도 날씨·답변은 그대로 (안전 폴백)
  * 15) 10분 캐시에 pm2_5 값도 함께 캐싱 (두 번째 질문은 다시 부르지 않는다)
+ * 16) 설치형 앱(PWA) 구성 — manifest.json 유효성·필수 항목, 아이콘 192/512/마스커블 실제 크기·불투명, index.html 의 manifest·apple-touch-icon·설치 단추, sw.js 의 /api/ 캐시 금지·HTML network-first, app.js 의 서비스 워커 등록, 버전 표기 일치
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import handler, {
   SYSTEM_PROMPT,
   APP_VERSION,
@@ -571,6 +575,80 @@ async function run() {
     assert.match(air, /latitude=37\.8813/);
     const gemini = calls.find((c) => c.indexOf("generativelanguage") !== -1);
     assert.ok(gemini);
+  });
+
+  /* ---------- PWA(설치형 앱) ---------- */
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(here, "..");
+  const readBytes = (rel) => fs.readFileSync(path.join(root, rel));
+  const readText = (rel) => readBytes(rel).toString("utf8");
+
+  function pngInfo(buf) {
+    assert.ok(buf.length > 33, "PNG 파일이 너무 짧습니다");
+    assert.equal(buf.slice(12, 16).toString("ascii"), "IHDR", "PNG 헤더가 아닙니다");
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), colorType: buf[25] };
+  }
+
+  await check("manifest.json 이 유효한 JSON 이고 필수 항목을 모두 갖췄다", async () => {
+    const manifest = JSON.parse(readText("manifest.json"));
+    assert.equal(manifest.name, "말벗 배움터 — 시니어 AI·디지털 교실");
+    assert.equal(manifest.short_name, "말벗 배움터");
+    assert.equal(manifest.start_url, "/");
+    assert.equal(manifest.scope, "/");
+    assert.equal(manifest.display, "standalone");
+    assert.equal(manifest.theme_color, "#16305a");
+    assert.equal(manifest.background_color, "#f7f9fc");
+    assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+  });
+
+  await check("앱 아이콘 192·512·마스커블이 실제로 있고 크기가 manifest 와 같다", async () => {
+    const manifest = JSON.parse(readText("manifest.json"));
+    const declared = manifest.icons.map((i) => i.sizes);
+    assert.ok(declared.includes("192x192"));
+    assert.ok(declared.includes("512x512"));
+    let maskable = 0;
+    manifest.icons.forEach((icon) => {
+      const info = pngInfo(readBytes(icon.src));
+      assert.equal(info.width + "x" + info.height, icon.sizes, icon.src + " 크기가 manifest 와 다릅니다");
+      assert.equal(info.colorType, 2, icon.src + " 는 투명도 없는 RGB 여야 합니다");
+      if (String(icon.purpose || "").split(/\s+/).includes("maskable")) maskable += 1;
+    });
+    assert.ok(maskable >= 1, "maskable 아이콘이 하나는 있어야 합니다");
+  });
+
+  await check("index.html 이 manifest·apple-touch-icon·설치 단추·버전 번호를 담고 있다", async () => {
+    const htmlText = readText("index.html");
+    assert.match(htmlText, /<link rel="manifest" href="manifest\.json">/);
+    assert.match(htmlText, /<link rel="apple-touch-icon" href="assets\/icon-192\.png"[^>]*>/);
+    assert.match(htmlText, /id="installBtn"[^>]*hidden/);
+    assert.match(htmlText, /v1\.3\.0/);
+  });
+
+  await check("sw.js 가 /api/ 는 캐시하지 않고 HTML 은 network-first 로 다룬다", async () => {
+    const sw = readText("sw.js");
+    assert.match(sw, /const CACHE_VERSION = "malbeot-v1\.3\.0";/);
+    assert.match(sw, /url\.pathname\.indexOf\("\/api\/"\) === 0\) return/);
+    assert.match(sw, /request\.mode === "navigate"/);
+    assert.match(sw, /async function networkFirst/);
+    assert.match(sw, /self\.addEventListener\("install"/);
+    assert.match(sw, /self\.addEventListener\("activate"/);
+    assert.match(sw, /self\.addEventListener\("fetch"/);
+  });
+
+  await check("app.js 가 서비스 워커를 등록하고 설치 안내 이벤트를 처리한다", async () => {
+    const app = readText("app.js");
+    assert.match(app, /navigator\.serviceWorker\.register\("\/sw\.js"\)/);
+    assert.match(app, /addEventListener\("beforeinstallprompt"/);
+    assert.match(app, /addEventListener\("appinstalled"/);
+    assert.match(app, /const APP_VERSION = "1\.3\.0";/);
+  });
+
+  await check("버전 표기가 package.json·api·화면·서비스 워커에서 모두 1.3.0 으로 같다", async () => {
+    const pkg = JSON.parse(readText("package.json"));
+    assert.equal(pkg.version, APP_VERSION);
+    assert.ok(readText("app.js").includes('const APP_VERSION = "' + APP_VERSION + '";'));
+    assert.ok(readText("sw.js").includes("malbeot-v" + APP_VERSION));
+    assert.ok(readText("index.html").includes("v" + APP_VERSION));
   });
 
   /* ---------- 마무리 ---------- */

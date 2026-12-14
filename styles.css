@@ -95,7 +95,26 @@ mark {
 .tagline {
   margin: 0.1rem 0 0; color: #dbe7f3; font-size: 0.95rem; line-height: 1.4;
 }
-.status-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; }
+.status-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+.status-top { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end; }
+.version-chip {
+  font-size: 0.78rem; font-weight: 800; letter-spacing: 0.01em;
+  color: #dcebfa; background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.32); border-radius: 999px;
+  padding: 0.28rem 0.6rem; white-space: nowrap;
+}
+.install-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
+  min-height: 48px; padding: 0.5rem 1rem;
+  font: inherit; font-size: 0.92rem; font-weight: 800;
+  color: var(--navy-deep); background: var(--amber);
+  border: 2px solid #f6c778; border-radius: 999px; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  white-space: nowrap;
+}
+.install-btn:hover { background: #f2b354; }
+.install-btn:active { transform: translateY(1px); }
+.install-btn:disabled { opacity: 0.65; cursor: default; }
 .badge {
   display: inline-flex; align-items: center; gap: 0.4rem;
   font-size: 0.85rem; font-weight: 800;
@@ -380,7 +399,14 @@ mark {
   background: #f1e8d8; border-top: 1px solid #e2d5bf; color: #3d4657; font-size: 0.95rem;
 }
 .site-footer p { margin: 0.3rem 0; }
+.site-footer .version-line { font-size: 1rem; color: #2b3444; }
 .site-footer .small { font-size: 0.85rem; color: #5a6478; line-height: 1.65; }
+
+/* ---------- 설치형 앱(홈 화면)으로 열렸을 때 ---------- */
+@media (display-mode: standalone) {
+  body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .site-footer .install-hint { display: none; } /* 이미 설치된 경우 안내 문단은 숨김 */
+}
 
 /* ---------- 포커스 ---------- */
 :focus-visible { outline: none; box-shadow: var(--focus); border-radius: 8px; }
@@ -393,6 +419,8 @@ mark {
   .brand-text h1 { font-size: 1.5rem; }
   .tagline { font-size: 0.85rem; }
   .status-wrap { align-items: flex-start; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+  .status-top { justify-content: flex-start; }
+  .install-btn { font-size: 0.86rem; padding: 0.45rem 0.8rem; min-height: 46px; }
   .status-sub { display: none; }
   .a11y-inner { gap: 0.5rem; }
   .a11y-label { width: 100%; font-size: 0.9rem; }
