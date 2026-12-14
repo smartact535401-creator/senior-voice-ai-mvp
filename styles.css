@@ -495,10 +495,10 @@ html[data-easy="on"] .easy-gloss { display: inline; }
 .fav-remove:hover { background: #ffe8e4; color: #8f1f14; }
 
 /* ---------- 코스 별표 · 연습 카드 · 생활 도움 ---------- */
-.course-item { display: flex; gap: 0.5rem; align-items: stretch; }
+.course-item { display: flex; gap: 0.5rem; align-items: center; }
 .course-item .course-btn { flex: 1 1 auto; min-width: 0; }
 .star-btn {
-  flex: none; width: 58px; min-height: 96px; padding: 0;
+  flex: none; width: 58px; height: 84px; padding: 0; align-self: center;
   font-size: 1.7rem; line-height: 1; color: #8a6a2a;
   background: #fff; border: 2px solid #e3d8c4; border-radius: 16px; cursor: pointer;
   box-shadow: var(--shadow-sm);
@@ -511,7 +511,7 @@ html[data-easy="on"] .easy-gloss { display: inline; }
   margin-top: 1.1rem; display: grid; gap: 0.9rem;
   grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
 }
-.practice-item { display: flex; gap: 0.5rem; align-items: stretch; }
+.practice-item { display: flex; gap: 0.5rem; align-items: center; }
 .practice-btn {
   flex: 1 1 auto; min-width: 0;
   display: grid; grid-template-columns: auto 1fr; gap: 0.9rem; align-items: center;
@@ -521,7 +521,7 @@ html[data-easy="on"] .easy-gloss { display: inline; }
   transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
 }
 .practice-btn:hover { border-color: var(--emerald); transform: translateY(-2px); box-shadow: var(--shadow-md); }
-.practice-item .star-btn { min-height: 96px; }
+.practice-item .star-btn { height: 84px; }
 .practice-emoji { font-size: 2.2rem; line-height: 1; }
 .practice-body { display: block; }
 .practice-name { display: block; font-size: 1.12rem; font-weight: 800; color: var(--navy-deep); }
@@ -637,8 +637,8 @@ body.modal-open { overflow: hidden; }
 /* ---------- 10초 깜빡임 힌트 ---------- */
 .hint-blink { animation: hintPulse 1s ease-in-out infinite; outline: 4px solid #ffb01f; outline-offset: 3px; }
 @keyframes hintPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 161, 58, 0.85); transform: translateY(0); }
-  50% { box-shadow: 0 0 0 12px rgba(232, 161, 58, 0); transform: translateY(-2px); }
+  0%, 100% { box-shadow: 0 0 0 2px rgba(232, 161, 58, 0.95), 0 0 0 0 rgba(232, 161, 58, 0.55); }
+  50% { box-shadow: 0 0 0 2px rgba(232, 161, 58, 0.95), 0 0 0 12px rgba(232, 161, 58, 0); }
 }
 .panel-hint {
   margin: 0.85rem 0 0; padding: 0.65rem 0.9rem; border-radius: 12px;
@@ -691,8 +691,8 @@ body.modal-open { overflow: hidden; }
   color: #fff; background: var(--navy); border: 2px solid var(--navy); border-radius: 12px; cursor: pointer;
 }
 .card-canvas {
-  display: block; width: 100%; max-width: 420px; height: auto;
-  margin: 0.9rem auto 0.2rem; border-radius: 16px;
+  display: block; width: 100%; max-width: 360px; height: auto;
+  margin: 0.8rem auto 0.2rem; border-radius: 16px;
   border: 1px solid #d9cfbd; box-shadow: var(--shadow-md);
 }
 .copy-area { position: absolute; left: -9999px; top: 0; }
@@ -718,11 +718,11 @@ body.modal-open { overflow: hidden; }
 .notice-result { margin-top: 1rem; }
 .notice-cards { display: grid; gap: 0.7rem; }
 .notice-card {
-  display: grid; grid-template-columns: auto auto; gap: 0.15rem 0.6rem; align-items: center;
+  display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.55rem; align-items: center;
   padding: 0.9rem 1rem; background: #fff; border: 2px solid #cfe7dd; border-radius: 16px;
 }
 .notice-icon { font-size: 1.55rem; line-height: 1; }
-.notice-label { font-weight: 900; color: var(--emerald-deep); font-size: 1.02rem; }
+.notice-label { font-weight: 900; color: var(--emerald-deep); font-size: 1.02rem; text-align: left; }
 .notice-value { grid-column: 1 / -1; font-size: 1.16rem; font-weight: 800; color: var(--navy-deep); line-height: 1.6; }
 
 /* ---------- 생활 도움 카드 ---------- */
@@ -739,13 +739,20 @@ body.modal-open { overflow: hidden; }
 
 /* ---------- 좁은 화면 보정 ---------- */
 @media (max-width: 640px) {
+  /* 화면 위에 붙어 있으면 휴대폰에서 1/3을 가리므로, 휴대폰에서는 같이 스크롤되게 한다 */
+  .a11y-bar { position: static; }
+  .a11y-inner { gap: 0.35rem; }
+  .a11y-group { width: 100%; justify-content: flex-start; gap: 0.4rem; }
+  .a11y-label { width: auto; margin-right: auto; font-size: 0.88rem; }
+  .chip { min-height: 44px; padding: 0.3rem 0.7rem; font-size: 0.88rem; }
+  .switch { min-height: 44px; font-size: 0.88rem; }
   .fav-inner { gap: 0.45rem; }
   .fav-label { font-size: 0.85rem; }
   .fav-run { font-size: 0.92rem; padding: 0.3rem 0.7rem; }
   .practice-grid { grid-template-columns: 1fr; }
   .practice-btn { min-height: 88px; padding: 0.85rem 0.9rem; }
-  .practice-item .star-btn { min-height: 88px; width: 52px; }
-  .course-item .star-btn { min-height: 88px; width: 52px; font-size: 1.5rem; }
+  .practice-item .star-btn { height: 76px; width: 54px; }
+  .course-item .star-btn { height: 76px; width: 54px; font-size: 1.5rem; }
   .help-grid { grid-template-columns: 1fr 1fr; }
   .help-btn { grid-template-columns: 1fr; justify-items: start; gap: 0.3rem; min-height: 96px; padding: 0.8rem; }
   .help-emoji { font-size: 1.6rem; }
@@ -766,4 +773,6 @@ body.modal-open { overflow: hidden; }
 @media (max-width: 380px) {
   .help-grid { grid-template-columns: 1fr; }
   .star-btn { width: 48px; }
+  .a11y-label { font-size: 0.82rem; }
+  .chip, .switch { font-size: 0.82rem; }
 }

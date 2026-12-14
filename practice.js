@@ -398,21 +398,21 @@ export function drawSuccessCard(canvas, opts) {
   // 자신감 한 줄
   ctx.fillStyle = "#0e2140";
   ctx.font = "700 42px 'Noto Sans KR', 'Malgun Gothic', sans-serif";
-  ctx.fillText(confidence, W / 2, 1000);
+  ctx.fillText(confidence, W / 2, 985);
 
   // 날짜
   ctx.fillStyle = "#4f5b6d";
   ctx.font = "600 36px 'Noto Sans KR', 'Malgun Gothic', sans-serif";
-  ctx.fillText(date, W / 2, 1070);
+  ctx.fillText(date, W / 2, 1055);
 
   // 아래 인사
   ctx.fillStyle = "#0e7a5f";
   ctx.font = "800 40px 'Noto Sans KR', 'Malgun Gothic', sans-serif";
-  ctx.fillText("어르신, 오늘도 참 잘하셨어요!", W / 2, 1175);
+  ctx.fillText("어르신, 오늘도 참 잘하셨어요!", W / 2, 1145);
 
   ctx.fillStyle = "#8a94a4";
   ctx.font = "600 28px 'Noto Sans KR', 'Malgun Gothic', sans-serif";
-  ctx.fillText("말벗 배움터 — 말로 배우는 시니어 AI·디지털 교실", W / 2, 1240);
+  ctx.fillText("말벗 배움터 — 말로 배우는 시니어 AI·디지털 교실", W / 2, 1205);
   return canvas;
 }
 
@@ -579,8 +579,8 @@ function init() {
       const on = S.favs.indexOf(btn.dataset.star) !== -1;
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.textContent = on ? "★" : "☆";
-      const text = (btn.closest(".course-item, .practice-item") || {}).textContent || "";
-      const name = text.replace(/[☆★]/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
+      const act = activityMap()[btn.dataset.star];
+      const name = act ? act.label : "연습";
       btn.setAttribute("aria-label", on ? name + " — 단골 연습에서 빼기" : name + " — 단골 연습에 담기");
       btn.title = on ? "단골 연습에서 빼기" : "단골 연습에 담기";
     });
@@ -592,7 +592,7 @@ function init() {
     const name = map[id] ? map[id].label : "연습";
     if (at !== -1) {
       S.favs.splice(at, 1);
-      announce("'" + name + "'을(를) 단골 연습에서 뺐습니다.");
+      announce(name + " — 단골 연습에서 뺐습니다.");
     } else {
       if (S.favs.length >= FAVORITES_MAX) {
         announce("단골 연습은 3개까지 담을 수 있습니다. 하나를 빼고 다시 담아 주세요.");
@@ -600,8 +600,8 @@ function init() {
         return;
       }
       S.favs.push(id);
-      announce("'" + name + "'을(를) 단골 연습에 담았습니다. 위쪽에서 바로 누를 수 있습니다.");
-      speakIfAuto(name + "을 단골 연습에 담았습니다.");
+      announce(name + " — 단골 연습에 담았습니다. 위쪽에서 바로 누를 수 있습니다.");
+      speakIfAuto(name + ", 단골 연습에 담았습니다.");
     }
     saveJson(FAVORITES_KEY, S.favs);
     renderFavorites();
@@ -664,6 +664,7 @@ function init() {
   function clearHint() {
     if (S.hint && S.hint.timer) clearTimeout(S.hint.timer);
     $$(".hint-blink").forEach(function (el) { el.classList.remove("hint-blink"); });
+    $$(".panel-hint").forEach(function (el) { el.hidden = true; el.textContent = ""; });
     S.hint = null;
   }
 
@@ -671,6 +672,7 @@ function init() {
     if (!S.hint || !S.hint.plan) return;
     if (S.hint.timer) clearTimeout(S.hint.timer);
     $$(".hint-blink").forEach(function (el) { el.classList.remove("hint-blink"); });
+    $$(".panel-hint").forEach(function (el) { el.hidden = true; });
     const plan = S.hint.plan;
     S.hint.timer = setTimeout(function () {
       const target = plan.target();
@@ -949,7 +951,7 @@ function init() {
       '<p class="done-emoji" aria-hidden="true">🎉</p>' +
       '<p class="done-title">주문이 끝났어요!</p>' +
       '<p class="done-order">주문번호 <strong>' + orderNo + "번</strong></p>" +
-      '<p class="done-sub">' + (k.menu ? k.menu.name : "메뉴") + "을(를) " + (k.option && k.option.id !== "none" ? k.option.label + "로 " : "") + "주문했습니다.</p>" +
+      '<p class="done-sub">' + (k.menu ? k.menu.name : "메뉴") + (k.option && k.option.id !== "none" ? " · " + k.option.label : "") + " 주문이 끝났습니다.</p>" +
       "</div>";
       speakIfAuto("주문이 끝났습니다. 주문번호 " + orderNo + "번입니다. 처음 해 보셨는데 아주 잘하셨어요.");
 
@@ -974,7 +976,7 @@ function init() {
     box.className = "confidence";
     box.innerHTML =
       '<p class="done-emoji" aria-hidden="true">🎉</p>' +
-      '<p class="done-title">' + taskLabel + "을(를) 끝까지 해냈어요!</p>" +
+      '<p class="done-title">' + taskLabel + " · 끝까지 해냈어요!</p>" +
       '<p class="question">혼자서도 스스로 할 수 있겠어요?</p>';
     modalBody.appendChild(box);
 
@@ -993,7 +995,7 @@ function init() {
     note.className = "small-note";
     note.textContent = "정답은 없습니다. 솔직하게 고르시면 됩니다.";
     modalBody.appendChild(note);
-    speakIfAuto(taskLabel + "을 끝까지 해냈어요. 혼자서도 스스로 할 수 있겠어요?");
+    speakIfAuto(taskLabel + ", 끝까지 해냈어요. 혼자서도 스스로 할 수 있겠어요?");
   }
 
   function finishConfidence(taskLabel, activityId, confidence) {
@@ -1109,7 +1111,7 @@ function init() {
     if (nickApply) nickApply.addEventListener("click", applyNick);
     if (nickInput) nickInput.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); applyNick(); } });
 
-    speakIfAuto((data.nickname || "어르신") + " 님, 오늘 " + data.task + "을 해냈습니다. 정말 잘하셨어요.");
+    speakIfAuto((data.nickname || "어르신") + " 님, 오늘 " + data.task + ", 해냈습니다. 정말 잘하셨어요.");
   }
 
   function saveCard(canvas, data) {
